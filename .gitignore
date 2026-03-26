@@ -1,0 +1,44 @@
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Xcode
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+*.xccheckout
+*.moved-aside
+DerivedData/
+*.hmap
+*.ipa
+*.xcarchive
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+
+# Build artifacts
+*.o
+*.d
+*.dia
+
+# Packaged app (built locally by build.sh — not tracked in source)
+*.app/
+
+# Environment / editors
+.env
+.envrc
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+
+# Dependency resolution state (generated)
+Package.resolved
