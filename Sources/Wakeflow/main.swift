@@ -1,6 +1,8 @@
 import AppKit
+import IOKit
 import IOKit.pwr_mgt
 import Foundation
+import Darwin
 
 class AppDelegate: NSObject, NSApplicationDelegate {
 
@@ -10,6 +12,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var displayAssertionID: IOPMAssertionID = 0
     private var systemAssertionID: IOPMAssertionID = 0
     private var caffeinateProcess: Process?
+
+    private var lidCheckTimer: Timer?
+    private var wasLidClosed = false
+    private var lidClosedDate: Date?
 
     private lazy var toggleMenuItem: NSMenuItem = {
         let item = NSMenuItem(title: "Enable Wakeflow", action: #selector(toggleWakeflow), keyEquivalent: "")
@@ -42,6 +48,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         if UserDefaults.standard.bool(forKey: PreferencesWindowController.kStartActive) {
             activate()
+        } else {
+            if UserDefaults.standard.bool(forKey: PreferencesWindowController.kPreventLidClose) {
+                runPmset(enable: false, synchronous: true)
+            }
         }
     }
 
@@ -117,7 +127,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/caffeinate")
-        p.arguments = ["-dims"]
+        let pid = String(ProcessInfo.processInfo.processIdentifier)
+        p.arguments = ["-dims", "-w", pid]
         try? p.run()
         caffeinateProcess = p
 
@@ -127,6 +138,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         isActive = true
         refreshUI()
+        startLidMonitoring()
     }
 
     private func deactivate(synchronous: Bool = false) {
@@ -147,6 +159,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         isActive = false
         refreshUI()
+        stopLidMonitoring()
     }
 
     // MARK: - pmset (battery lid-close prevention)
@@ -175,6 +188,112 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             run()
         } else {
             DispatchQueue.global(qos: .userInitiated).async { run() }
+        }
+    }
+
+    // MARK: - Lid Monitoring
+
+    private func startLidMonitoring() {
+        lidCheckTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.checkLidState()
+        }
+    }
+
+    private func stopLidMonitoring() {
+        lidCheckTimer?.invalidate()
+        lidCheckTimer = nil
+        wasLidClosed = false
+        lidClosedDate = nil
+    }
+
+    private func checkLidState() {
+        let isClosed = isLidClosed()
+        if isClosed && !wasLidClosed {
+            lidClosedDate = Date()
+        } else if !isClosed && wasLidClosed {
+            // Lid just opened
+            lidClosedDate = nil
+            restoreScreenAndSound()
+        }
+
+        if isClosed {
+            if let closedDate = lidClosedDate, Date().timeIntervalSince(closedDate) >= 3.0 {
+                disableScreenAndSound()
+                lidClosedDate = nil // Prevent firing repeatedly
+            }
+        }
+        
+        wasLidClosed = isClosed
+    }
+
+    private func isLidClosed() -> Bool {
+        var closed = false
+        let matching = IOServiceMatching("IOPMrootDomain")
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
+        if service != 0 {
+            if let property = IORegistryEntryCreateCFProperty(service, "AppleClamshellState" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool {
+                closed = property
+            }
+            IOObjectRelease(service)
+        }
+        return closed
+    }
+
+    private var savedBrightness: Float?
+
+    private func setBrightness(_ value: Float) {
+        let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_NOW)
+        defer { if let h = handle { dlclose(h) } }
+        guard let h = handle else { return }
+        
+        typealias SetBrightness = @convention(c) (CGDirectDisplayID, Float) -> Int32
+        if let setSym = dlsym(h, "DisplayServicesSetBrightness") {
+            let setB = unsafeBitCast(setSym, to: SetBrightness.self)
+            _ = setB(CGMainDisplayID(), value)
+        }
+    }
+
+    private func getBrightness() -> Float? {
+        let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_NOW)
+        defer { if let h = handle { dlclose(h) } }
+        guard let h = handle else { return nil }
+        
+        typealias GetBrightness = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
+        if let getSym = dlsym(h, "DisplayServicesGetBrightness") {
+            let getB = unsafeBitCast(getSym, to: GetBrightness.self)
+            var val: Float = 0.0
+            if getB(CGMainDisplayID(), &val) == 0 {
+                return val
+            }
+        }
+        return nil
+    }
+
+    private func disableScreenAndSound() {
+        // Mute sound
+        let p1 = Process()
+        p1.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p1.arguments = ["-e", "set volume with output muted"]
+        try? p1.run()
+        
+        // Dim screen to 0 
+        if let current = getBrightness() {
+            savedBrightness = current
+        }
+        setBrightness(0.0)
+    }
+
+    private func restoreScreenAndSound() {
+        // Unmute sound
+        let p1 = Process()
+        p1.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p1.arguments = ["-e", "set volume without output muted"]
+        try? p1.run()
+        
+        // Restore brightness
+        if let saved = savedBrightness {
+            setBrightness(saved)
+            savedBrightness = nil
         }
     }
 

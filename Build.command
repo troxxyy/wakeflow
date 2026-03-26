@@ -1,2 +1,3 @@
 #!/bin/bash
-bash ~/Vibelock/build.sh
+cd "$(dirname "$0")" || exit
+bash build.sh

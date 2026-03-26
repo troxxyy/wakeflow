@@ -19,11 +19,11 @@ Wakeflow sits quietly in your menu bar and, when enabled, prevents your Mac from
 - **One-click toggle** — enable or disable sleep prevention from the menu bar in one click
 - **Display & system sleep prevention** — blocks idle display sleep and idle system sleep simultaneously via `IOPMAssertPreventUserIdleDisplaySleep` and `IOPMAssertPreventUserIdleSystemSleep`
 - **Caffeinate backup** — spawns `caffeinate -dims` as a belt-and-suspenders measure
-- **Lid-close prevention (optional)** — optionally prevents sleep when the lid is closed on battery, using `pmset -b disablesleep 1` (requires admin password once)
+- **Lid-close prevention (optional)** — prevents sleep when the lid is closed on battery, automatically muting the audio and dimming the screen to 0% after 3 seconds (avoiding the macOS Lock Screen policy). Uses `pmset -b disablesleep 1` and Native `DisplayServices` under the hood (requires admin password once during setup).
 - **Launch at login** — register with `ServiceManagement` so Wakeflow starts automatically on login
 - **Start active on launch** — optionally jump straight to sleep-prevention mode when the app opens
 - **Menu bar icon** — green tinted icon when active, template icon when inactive; tooltip shows current state
-- **Zero dependencies** — pure Swift, no third-party packages, no frameworks beyond what macOS ships
+- **Zero dependencies** — pure Swift, no third-party packages, no frameworks beyond what macOS ships (utilizing dynamic linking for private APIs like `DisplayServices`).
 - **Tiny footprint** — ~200 lines of Swift, builds to a small native binary
 
 ---
@@ -85,7 +85,7 @@ After launching, Wakeflow appears in the right side of your menu bar.
 |--------|-------------|
 | Launch at login | Registers Wakeflow with macOS Login Items so it starts automatically |
 | Start preventing sleep on launch | Automatically enables sleep prevention when the app opens |
-| Prevent sleep when lid closed on battery | Calls `pmset -b disablesleep 1` (requires admin password once when toggled) |
+| Prevent sleep when lid closed on battery | Prompts natively for an admin password once via `osascript`, enabling `pmset -b disablesleep 1` while simultaneously polling the hardware clamshell sensor to dim the screen and mute audio gracefully 3 seconds after closure. |
 
 ---
 
